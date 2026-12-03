@@ -175,7 +175,7 @@ def _show_errorfinder_grid(df, key, selectable=False):
     return AgGrid(
         grid_df,
         gridOptions=gb.build(),
-        height=None,
+        height=600,
         update_on=["selectionChanged", "sortChanged", "filterChanged"] if selectable else [],
         custom_css={
             ".ag-row-selected": {
