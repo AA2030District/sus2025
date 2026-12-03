@@ -154,7 +154,7 @@ def get_color(ratio):
         return '#2ECC71'  # Green
     elif ratio <= 1.2:
         return '#F1C40F'  # Yellow
-    elif ratio <= 1.5:
+    elif ratio <= 1.5:  
         return '#E67E22'  # Orange
     else:
         return '#E74C3C'  # Red

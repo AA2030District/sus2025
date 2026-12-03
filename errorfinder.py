@@ -167,6 +167,10 @@ def _show_errorfinder_grid(df, key, selectable=False):
             ),
         )
     gb.configure_selection("single" if selectable else "disabled")
+    if selectable:
+        gb.configure_grid_options(
+            getRowId=JsCode("function(params) { return String(params.data.espmid); }")
+        )
     gb.configure_grid_options(autoSizeStrategy={"type": "fitCellContents"})
     return AgGrid(
         grid_df,
@@ -248,7 +252,7 @@ def _record_unshared_meter(unshared_meters, meterid, selection, meter_name=""):
 
 
 def _find_unshared_meters(selection, user, pw):
-    espmid = selection["espmid"].iloc[0]
+    espmid = int(selection["espmid"].iloc[0])
     meter_lists = {}
     try:
         for access_only in ("false", "true"):
@@ -913,10 +917,11 @@ if "last_table_selected_row" not in st.session_state:
     st.session_state.last_table_selected_row = None
 selected_portfolio = st.selectbox("Select Portfolio", portfolio_options)
 select, errors = st.tabs(["Select Buildings", "Identify Errors"])
-if st.session_state.get("errorfinder_last_portfolio") != selected_portfolio:
+selection_context = (tenant, selected_portfolio)
+if st.session_state.get("errorfinder_last_portfolio") != selection_context:
     st.session_state.selected_row_index = None
     st.session_state.last_table_selected_row = None
-    st.session_state.errorfinder_last_portfolio = selected_portfolio
+    st.session_state.errorfinder_last_portfolio = selection_context
 
 df = buildings_df.copy()
 if selected_portfolio != "All Portfolios":
@@ -928,6 +933,11 @@ replace_text = "Not Checked (See Possible Issues)"
 df = df.replace(replace_text, "No Meters in Property Metrics")
 
 navigation_rows = list(df.index)
+row_by_espmid = {
+    str(int(espmid)): int(row_index)
+    for row_index, espmid in pd.to_numeric(df["espmid"], errors="coerce").items()
+    if pd.notna(espmid)
+}
 
 with select: # Add select tab #############################################
     if selected_portfolio == "All Portfolios":
@@ -939,20 +949,28 @@ with select: # Add select tab #############################################
     else:
         event = _show_errorfinder_grid(
             df,
-            key=f"errorfinder_buildings_{selected_portfolio}",
+            key=f"errorfinder_buildings_{tenant}_{selected_portfolio}",
             selectable=True,
         )
 
         displayed_row_ids = event["rows_id_after_sort_and_filter"]
         if displayed_row_ids is not None:
-            navigation_rows = [int(row_id) for row_id in displayed_row_ids]
+            navigation_rows = [
+                row_by_espmid[str(row_id)]
+                for row_id in displayed_row_ids
+                if str(row_id) in row_by_espmid
+            ]
 
         selected_rows = event["selected_rows"]
         if selected_rows is not None and len(selected_rows):
-            selected_espmid = pd.DataFrame(selected_rows)["espmid"].iloc[0]
-            matching_rows = df.index[df["espmid"] == selected_espmid]
-            if len(matching_rows):
-                table_selected_row = int(matching_rows[0])
+            selected_espmid = pd.to_numeric(
+                pd.DataFrame(selected_rows)["espmid"], errors="coerce"
+            ).iloc[0]
+            table_selected_row = (
+                row_by_espmid.get(str(int(selected_espmid)))
+                if pd.notna(selected_espmid) else None
+            )
+            if table_selected_row is not None:
                 if st.session_state.last_table_selected_row != table_selected_row:
                     st.session_state.selected_row_index = table_selected_row
                     st.session_state.last_table_selected_row = table_selected_row
@@ -963,7 +981,7 @@ with errors:
         selected_row_index = st.session_state.get("selected_row_index")
         if selected_row_index is not None and selected_row_index in navigation_rows:
             navigation_position = navigation_rows.index(selected_row_index)
-            filtered_df = df.iloc[[selected_row_index]]
+            filtered_df = df.iloc[[selected_row_index]].copy()
             st.caption(
                 f"Selected: {filtered_df['buildingname'].iloc[0]} "
                 f"({navigation_position + 1}/{len(navigation_rows)})"
